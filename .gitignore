@@ -2,3 +2,7 @@
 /.idea/
 /target/
 *.pkg
+
+*.dmg
+
+.env
