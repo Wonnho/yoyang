@@ -1,0 +1,1708 @@
+openapi: 3.0.3
+info:
+  title: yoyang — 요양보호사·수급자 상호 선호 매칭 API
+  version: 0.1.0
+  description: |
+    정성드림 방문요양센터(드림센터) 연계 파일럿을 위한 API 계약입니다.
+    요양보호사와 환자(수급자·보호자)가 가명 ID 기반으로 상호 선호·경계선(금기 조건)을 점수화해
+    매칭되고, 매칭 후 피드백으로 교체율 감소·근속 유지율을 검증하는 흐름을 정의합니다.
+
+    ### 구현 상태 표기
+    모든 오퍼레이션에 `x-status` 확장 필드로 구현 여부를 표시합니다.
+    - `x-status: 구현됨` — 현재 저장소 코드(`com.yoyang`)에 실제로 구현된 엔드포인트
+    - `x-status: 설계` — 드림센터 연계 파일럿을 위한 설계 엔드포인트 (아직 코드 미구현)
+
+    현재 구현된 것은 다음과 같습니다.
+    - API·화면: `GET /api/v1/status`(JSON), `GET /api/greetings`·`GET /api/createCarer`(HTML)
+    - 인증: Spring Security 폼 로그인(`GET /login`, `POST /login/processing`), 로그아웃(`POST /logout`), remember-me
+    - 회원: 회원가입(`GET/POST /signup`, `Member` 엔티티 → `signup_members`)
+
+    `AboutController`의 Mustache 웹 페이지(`/about`, `/services`, `/caregivers`, `/directions`, `/long-term-care`)와
+    인증이 필요한 화면(`/about.html`, `/home.html`, `/manager/**`)은 `x-implemented-web-pages`·`x-access-control`에 정리했습니다.
+
+    ### 인증·접근 제어 (현재 코드 기준)
+    - `SecurityConfig`는 폼 로그인 + 세션(`JSESSIONID`) 방식이며 HTTP Basic은 비활성화되어 있습니다.
+    - 인증 없이 보호 경로에 접근하면 `302`로 `/login`에 리다이렉트됩니다.
+      **`/api/v1/status`도 `permitAll` 목록에 없어 비로그인 호출 시 `200`이 아니라 `302 /login`을 받습니다.**
+    - `permitAll`: `/login`, `/login/processing`, `/signup`, `/vendor/**`, `/favicon.ico`, `/`, `/about`, `/caregivers`, `/services`, `/long-term-care`, `/directions`, `/images/**`, `/css/**` (및 테스트 스코프 H2 콘솔)
+    - `/manager/**`는 `hasRole("MANAGER")`(`ROLE_MANAGER` 권한) 필요 — 매핑된 컨트롤러는 아직 없음. 그 외 모든 경로는 인증 필요(`anyRequest().authenticated()`).
+    - 회원가입으로 생성되는 회원의 권한은 항상 `ROLE_USER`입니다.
+    - CSRF는 비활성화되어 있습니다.
+
+    ### 공통 원칙
+    - 파일럿 API는 실명·주민번호·상세 병력을 다루지 않고 가명 ID(`pseudonymId`)를 기본 키로 사용합니다.
+    - 금기·경계 조건 위반은 점수로 상쇄하지 않고 하드 제약으로 매칭을 차단(`BLOCKED`)합니다.
+    - 오류 응답은 RFC 7807 형식의 `application/problem+json`(`Problem` 스키마)을 사용합니다.
+    - 설계 API용 세분화된 역할(기관 코디네이터 등)은 아직 정의하지 않았으며, 현재 `SecurityConfig`에서는 `permitAll` 외 모든 경로가 인증을 요구합니다.
+servers:
+  - url: http://localhost:8087
+    description: 로컬 개발 기본 서버 (`server.port=${APP_PORT:8087}`)
+tags:
+  - name: 구현됨
+    description: 현재 저장소 코드에 구현된 엔드포인트
+  - name: 설계
+    description: 드림센터 연계 파일럿을 위한 설계 엔드포인트 (미구현)
+x-implemented-web-pages:
+  - path: /
+    access: permitAll
+    template: null
+    description: AboutController가 `/api/greetings`로 리다이렉트합니다. `/api/greetings`는 인증이 필요하므로 비로그인 사용자는 `/login`으로 이동합니다.
+  - path: /about
+    access: permitAll
+    template: about.mustache
+    description: 드림센터(정성드림 방문요양센터) 소개 — 성북구 석관동, 석관동·장위동·이문동 중심
+  - path: /about.html
+    access: authenticated
+    template: null
+    description: 레거시 경로 — `/about`으로 리다이렉트. `permitAll` 목록에 없어 인증이 필요합니다.
+  - path: /services
+    access: permitAll
+    template: services.mustache
+    description: 장기요양 지원 및 활동 서비스 안내
+  - path: /caregivers
+    access: permitAll
+    template: caregivers.mustache
+    description: 요양보호사 소개(가상 프로필 4명)
+  - path: /directions
+    access: permitAll
+    template: directions.mustache
+    description: 찾아오시는 길
+  - path: /long-term-care
+    access: permitAll
+    template: longTermCare.mustache
+    description: 장기요양등급 안내
+  - path: /home.html
+    access: authenticated
+    template: static/home.html
+    description: 초기 정적 페이지. `permitAll` 목록에 없어 인증이 필요합니다.
+  - path: /manager/**
+    access: ROLE_MANAGER
+    template: null
+    description: hasRole("MANAGER") 규칙만 있고 매핑된 컨트롤러는 아직 없습니다.
+x-access-control:
+  authentication: Spring Security 폼 로그인 (GET /login → POST /login/processing, httpBasic 비활성화)
+  session:
+    cookie: JSESSIONID
+    note: 로그인 성공 시 세션에 인증 정보를 저장합니다. application.properties의 server.servlet.session.timeout=1m 의도는 YAML 블록 형태로 적혀 있어 실제 적용 여부를 실행 환경에서 확인해야 합니다.
+  rememberMe:
+    enabled: true
+    parameter: remember-me
+    cookie: remember-me
+    tokenRepository: JDBC (JdbcTokenRepositoryImpl, persistent_logins 테이블; setCreateTableOnStartup 비활성)
+  csrf: disabled
+  loginSuccessRedirect: /api/greetings (defaultSuccessUrl, alwaysUse=true)
+  loginFailureRedirect: /login?error
+  logoutSuccessRedirect: /login
+  permitAll:
+    - /login
+    - /login/processing
+    - /signup
+    - /vendor/**
+    - /favicon.ico
+    - /
+    - /about
+    - /caregivers
+    - /services
+    - /long-term-care
+    - /directions
+    - /images/**
+    - /css/**
+  roleRestricted:
+    - pattern: /manager/**
+      rule: hasRole("MANAGER")
+  authenticated: anyRequest().authenticated()
+x-auth-status: 구현됨 — Spring Security 폼 로그인·세션·remember-me·회원가입 구현. 역할은 ROLE_USER(가입 회원)와 ROLE_MANAGER(인메모리 테스트 계정) 두 가지이며, 설계 API용 세분화 역할(코디네이터 등)은 미구현
+security:
+  - sessionCookie: []
+  - rememberMeCookie: []
+paths:
+  /login:
+    get:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      operationId: getLoginPage
+      summary: 로그인 화면 (LoginController)
+      description: |
+        `LoginController`가 `login` Mustache 뷰(`login.mustache`)를 반환합니다.
+        `SecurityConfig`의 `formLogin().loginPage("/login")`과 연결되어 있으며 `permitAll` 경로입니다.
+        - `error` 쿼리 파라미터가 전달되면 `loginError=true`로 "아이디 또는 비밀번호를 확인해 주세요." 메시지를 표시합니다.
+        - 화면에는 아이디·비밀번호 입력, "로그인 상태 유지" 체크박스(`remember-me=on`), 회원가입 링크가 있습니다.
+        - CSRF가 비활성화되어 있어 뷰의 `csrfToken`은 빈 문자열이고 `csrfParameterName`은 `_csrf` 기본값입니다.
+      security: []
+      parameters:
+        - name: error
+          in: query
+          required: false
+          description: 로그인 실패 시 Spring Security가 붙이는 파라미터(`/login?error`).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 로그인 화면 HTML
+          content:
+            text/html:
+              schema:
+                type: string
+  /login/processing:
+    post:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      operationId: processLogin
+      summary: 폼 로그인 처리 (Spring Security formLogin)
+      description: |
+        컨트롤러가 아니라 `SecurityConfig`의 `formLogin` 필터가 처리합니다. `permitAll` 경로입니다.
+        - 성공: `302`, `Location: /api/greetings` (`defaultSuccessUrl("/api/greetings", true)` — 이전 요청 주소와 무관하게 항상 이동)
+        - 실패: `302`, `Location: /login?error`
+        - `remember-me=on`을 함께 보내면 영속 토큰 기반 remember-me 쿠키를 발급합니다(`persistent_logins` 테이블 사용).
+        - 인증은 `UserDetailsService`와 `BCryptPasswordEncoder`로 처리합니다. 현재 `AppConfig`의 인메모리 테스트 계정(`dream`, `MANAGER`)과 DB 회원을 조회하는 `MemberService`가 함께 `UserDetailsService` 빈으로 존재합니다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '302':
+          description: 로그인 성공(`/api/greetings`) 또는 실패(`/login?error`) 리다이렉트
+          headers:
+            Location:
+              description: '`/api/greetings` 또는 `/login?error`'
+              schema:
+                type: string
+  /logout:
+    post:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      operationId: logout
+      summary: 로그아웃 (Spring Security logout)
+      description: |
+        `SecurityConfig`의 `logout().logoutSuccessUrl("/login")`이 처리합니다.
+        세션을 무효화하고 remember-me 토큰을 정리한 뒤 `/login`으로 리다이렉트합니다.
+        CSRF가 비활성화되어 있어 `GET /logout`도 같은 로그아웃 필터에 매칭됩니다.
+        `layouts/header.mustache`의 로그아웃 버튼은 `POST /logout` 폼을 사용합니다.
+      responses:
+        '302':
+          description: 로그아웃 후 `/login`으로 리다이렉트
+          headers:
+            Location:
+              schema:
+                type: string
+                enum:
+                  - /login
+  /signup:
+    get:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      operationId: getSignupPage
+      summary: 회원가입 화면 (SignUpController)
+      description: |
+        `SignUpController.show()`가 빈 `SignupForm`과 함께 `signup` Mustache 뷰(`signup.mustache`)를 반환합니다. `permitAll` 경로입니다.
+        가입 성공 후 리다이렉트되면 flash 속성 `registered=true`로 "회원가입이 완료되었습니다."를 표시합니다.
+      security: []
+      responses:
+        '200':
+          description: 회원가입 화면 HTML (아이디·비밀번호·이름·회원구분·나이·성별·이메일·휴대전화·주소 입력)
+          content:
+            text/html:
+              schema:
+                type: string
+    post:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      operationId: registerMember
+      summary: 회원가입 제출 (SignUpController)
+      description: |
+        `SignUpController.register()`가 `MemberService.register(SignupForm)`로 검증하고 `signup_members` 테이블에 저장합니다. `permitAll` 경로입니다.
+        - 성공: `302 /signup` (PRG 패턴) + flash `registered=true`. 가입 후 자동 로그인은 되지 않습니다.
+        - 검증 오류: `400`, `signup` 뷰를 다시 렌더링하며 필드별 오류(`<field>Error`)와 `firstError`를 전달
+        - 저장 실패(`DataAccessException`): `503`, `storageError=true`
+        비밀번호는 `BCryptPasswordEncoder`로 해시해 저장하고, 빈 이메일·주소는 `null`로 저장합니다. 생성되는 권한은 항상 `ROLE_USER`입니다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SignupForm'
+      responses:
+        '302':
+          description: 가입 성공 → `/signup`으로 리다이렉트(PRG)
+          headers:
+            Location:
+              schema:
+                type: string
+                enum:
+                  - /signup
+        '400':
+          description: 입력 검증 실패 → 오류 메시지가 포함된 회원가입 화면
+          content:
+            text/html:
+              schema:
+                type: string
+        '503':
+          description: 저장소 오류(`DataAccessException`) → 저장 실패 메시지가 포함된 회원가입 화면
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/v1/status:
+    get:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      x-access: authenticated
+      operationId: getStatus
+      summary: 애플리케이션 응답 상태 확인
+      description: |
+        `StatusController`가 `{"status":"ok"}`를 반환합니다.
+        **`/api/v1/status`는 `SecurityConfig`의 `permitAll` 목록에 없어 `anyRequest().authenticated()`가 적용됩니다.**
+        세션(또는 remember-me) 쿠키 없이 호출하면 `200`이 아니라 `302 /login`을 받습니다.
+      responses:
+        '200':
+          description: 인증된 요청에 애플리케이션이 정상 응답합니다.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+              example:
+                status: ok
+        '302':
+          description: 인증 없이 요청하면 로그인 화면(`/login`)으로 리다이렉트됩니다.
+          headers:
+            Location:
+              description: 로그인 화면 URL (예 - `http://localhost:8087/login`)
+              schema:
+                type: string
+                example: http://localhost:8087/login
+  /api/greetings:
+    get:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      x-access: authenticated
+      operationId: getGreetings
+      summary: 홈 화면 반환 (greetings 뷰)
+      description: |
+        `yoController`가 `greetings` Mustache 뷰(`greetings.mustache`)를 반환합니다.
+        `@AuthenticationPrincipal UserDetails`의 `username`을 `username` 모델 속성으로 전달하며,
+        `HeaderModelAdvice`가 `loggedIn=true`를 넘겨 헤더가 로그아웃 버튼을 표시합니다.
+        인증 없이 요청하면 `302 /login`을 받습니다. 로그인 성공 시 기본 이동 경로이기도 합니다.
+      responses:
+        '200':
+          description: 로그인 후 홈 화면
+          content:
+            text/html:
+              schema:
+                type: string
+        '302':
+          description: 인증 없이 요청하면 로그인 화면(`/login`)으로 리다이렉트됩니다.
+          headers:
+            Location:
+              schema:
+                type: string
+                example: http://localhost:8087/login
+  /api/createCarer:
+    get:
+      tags:
+        - 구현됨
+      x-status: 구현됨
+      x-access: authenticated
+      operationId: getCreateCarerForm
+      summary: 요양보호사 등록 폼 화면 반환 (registerCarer 뷰)
+      description: |
+        `yoController`가 `registerCarer` Mustache 뷰(`registerCarer.mustache`)를 반환합니다. 인증이 필요합니다.
+        현재는 폼 **화면(GET)**만 구현되어 있고, 화면의 `<form method="post" action="createCarer">`가 보낼
+        `POST /api/createCarer` 핸들러와 `CarerRepository` 저장 로직은 아직 연결되어 있지 않습니다.
+        설계 단계에서는 프로필 등록을 `POST /api/v1/caregivers`로 제공합니다.
+      responses:
+        '200':
+          description: 요양보호사 등록 폼 화면 (이름, 성별, 나이, 소개, 경력 연수 입력)
+          content:
+            text/html:
+              schema:
+                type: string
+        '302':
+          description: 인증 없이 요청하면 로그인 화면(`/login`)으로 리다이렉트됩니다.
+          headers:
+            Location:
+              schema:
+                type: string
+                example: http://localhost:8087/login
+  /api/v1/caregivers:
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: listCaregivers
+      summary: 요양보호사 프로필 목록 조회 (설계)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: careCapability
+          in: query
+          description: 해당 케어 역량을 가진 요양보호사만 조회합니다.
+          schema:
+            $ref: '#/components/schemas/CareCapability'
+        - name: region
+          in: query
+          description: 활동 지역 부분 일치 검색 (예 - 석관동)
+          schema:
+            type: string
+            maxLength: 100
+        - name: housekeepingScope
+          in: query
+          description: 허용 가능한 가사 범위
+          schema:
+            $ref: '#/components/schemas/HousekeepingScope'
+        - name: status
+          in: query
+          description: 프로필 상태
+          schema:
+            $ref: '#/components/schemas/CaregiverStatus'
+      responses:
+        '200':
+          description: 요양보호사 프로필 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaregiverPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+    post:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: createCaregiver
+      summary: 요양보호사 프로필 등록 (설계)
+      description: |
+        현존 `Carer` 엔티티(`name`, `sex`, `age`, `description`, `careerYear`)를 가명 ID·선호/경계 필드로 확장한 등록 API입니다.
+        실명 대신 가명 ID(`pseudonymId`)를 기본으로 하며, `name`은 선택 입력입니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaregiverCreateRequest'
+            example:
+              pseudonymId: CG-1042
+              sex: 여
+              age: 52
+              careerYear: 8
+              description: 식사 준비와 병원 동행을 오래 해 왔고, 천천히 반복해서 안내하는 돌봄을 선호합니다.
+              region: 서울 성북구 석관동
+              careCapabilities:
+                - MEAL
+                - EMOTIONAL
+                - HOSPITAL_ESCORT
+              housekeepingScope: DAILY_LIVING
+              communicationStyle: SLOW_PACED
+              redLines:
+                - 폭언·폭력
+                - 규정 외 일반 가사 요구
+              consentToPilot: true
+      responses:
+        '201':
+          description: 등록된 요양보호사 프로필
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Caregiver'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/caregivers/{caregiverId}:
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: getCaregiver
+      summary: 요양보호사 프로필 상세 조회 (설계)
+      parameters:
+        - name: caregiverId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 요양보호사 프로필
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Caregiver'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/care-recipients:
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: listCareRecipients
+      summary: 수급자(환자·보호자) 프로필 목록 조회 (설계)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: careGrade
+          in: query
+          description: 장기요양등급
+          schema:
+            $ref: '#/components/schemas/CareGrade'
+        - name: dementia
+          in: query
+          description: 치매 여부 필터
+          schema:
+            type: boolean
+        - name: region
+          in: query
+          description: 거주 지역 부분 일치 검색 (예 - 석관동)
+          schema:
+            type: string
+            maxLength: 100
+        - name: status
+          in: query
+          description: 프로필 상태
+          schema:
+            $ref: '#/components/schemas/RecipientStatus'
+      responses:
+        '200':
+          description: 수급자 프로필 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareRecipientPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+    post:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: createCareRecipient
+      summary: 수급자(환자·보호자) 프로필 등록 (설계)
+      description: |
+        수급자(또는 보호자)가 매칭에 필요한 조건과 선호·경계선을 등록합니다.
+        상세 병력·주민번호 등 민감정보는 받지 않습니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CareRecipientCreateRequest'
+            example:
+              pseudonymId: RC-2031
+              sex: 여
+              age: 81
+              region: 서울 성북구 장위동
+              careGrade: GRADE_3
+              dementia: false
+              severeCare: false
+              careNeeds:
+                - MOBILITY
+                - MEAL
+                - HOSPITAL_ESCORT
+              housekeepingScope: DAILY_LIVING
+              communicationPreference: CONVERSATIONAL
+              preferredCaregiverSex: ANY
+              redLines:
+                - 흡연
+              guardianAvailable: true
+              consentToPilot: true
+      responses:
+        '201':
+          description: 등록된 수급자 프로필
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareRecipient'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/care-recipients/{recipientId}:
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: getCareRecipient
+      summary: 수급자 프로필 상세 조회 (설계)
+      parameters:
+        - name: recipientId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 수급자 프로필
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareRecipient'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/matches:
+    post:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: createMatch
+      summary: 상호 선호·경계선 매칭 평가 및 생성 (설계)
+      description: |
+        요양보호사와 수급자의 조건을 축별로 점수화해 매칭을 생성합니다.
+        - 각 축 점수는 양측 선호의 일치도(예: `min(요양보호사 선호도, 수급자 선호도)`)입니다.
+        - 금기·경계 조건 충돌 등 하드 제약 위반이 있으면 `status`는 `BLOCKED`, `score`는 `0`입니다.
+        - 응답의 `scoreBreakdown`으로 총점의 근거를 확인할 수 있습니다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchCreateRequest'
+            example:
+              caregiverId: 1
+              recipientId: 2
+              requestedBy: COORDINATOR
+              note: 드림센터 1차 파일럿 배정 후보
+      responses:
+        '201':
+          description: 생성된 매칭 평가 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+              example:
+                matchId: 10
+                caregiverId: 1
+                recipientId: 2
+                status: PROPOSED
+                score: 82.5
+                caregiverAccepted: false
+                recipientAccepted: false
+                hardConstraintViolations: []
+                scoreBreakdown:
+                  components:
+                    - dimension: CARE_CAPABILITY
+                      weight: 0.3
+                      mutualScore: 100
+                      weightedScore: 30
+                      rationale: 필요 케어(식사·병원동행·신체활동)를 모두 수행할 수 있습니다.
+                    - dimension: HOUSEKEEPING_SCOPE
+                      weight: 0.25
+                      mutualScore: 100
+                      weightedScore: 25
+                      rationale: 양측 모두 일상생활 지원 범위에 합의했습니다.
+                    - dimension: COMMUNICATION_STYLE
+                      weight: 0.2
+                      mutualScore: 75
+                      weightedScore: 15
+                      rationale: 대화 선호와 천천히 반복 설명하는 돌봄 방식이 대체로 맞습니다.
+                    - dimension: EXPERIENCE_FIT
+                      weight: 0.15
+                      mutualScore: 50
+                      weightedScore: 7.5
+                      rationale: 경력 8년으로 충분하나 중증 케어 경험은 없습니다.
+                    - dimension: SCHEDULE_REGION
+                      weight: 0.1
+                      mutualScore: 50
+                      weightedScore: 5
+                      rationale: 석관동과 장위동으로 인접하나 방문 시간대 조율이 필요합니다.
+                createdAt: '2026-12-24T22:00:00+09:00'
+                updatedAt: '2026-12-24T22:00:00+09:00'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: listMatches
+      summary: 매칭 목록 조회 (설계)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          description: 매칭 상태 필터
+          schema:
+            $ref: '#/components/schemas/MatchStatus'
+        - name: caregiverId
+          in: query
+          description: 요양보호사 ID 필터
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: recipientId
+          in: query
+          description: 수급자 ID 필터
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: 매칭 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+  /api/v1/matches/{matchId}:
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: getMatch
+      summary: 매칭 상세 조회 (설계)
+      parameters:
+        - $ref: '#/components/parameters/MatchId'
+      responses:
+        '200':
+          description: 매칭 상세 (점수·축별 breakdown·하드 제약 위반 목록 포함)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: updateMatchStatus
+      summary: 매칭 상태 변경 (설계)
+      description: |
+        코디네이터 조율에 따라 매칭 상태를 변경합니다.
+        `PROPOSED` → `MUTUALLY_ACCEPTED` → `ACTIVE` → `ENDED` 전이를 다루며,
+        `BLOCKED`는 하드 제약 위반으로 생성 시에만 결정됩니다.
+      parameters:
+        - $ref: '#/components/parameters/MatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchUpdateRequest'
+            example:
+              status: ACTIVE
+              reason: 양측 모두 매칭에 동의하고 12월 27일 첫 방문을 시작합니다.
+      responses:
+        '200':
+          description: 변경된 매칭
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/matches/{matchId}/feedback:
+    post:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: createMatchFeedback
+      summary: 매칭 후 피드백 등록 (설계)
+      description: |
+        요양보호사·수급자·보호자·코디네이터가 매칭 후 만족도, 갈등 수준, 경계 존중 여부,
+        계속 돌봄 의향을 기록합니다. 파일럿 지표(교체율·근속 유지율)의 근거 데이터가 됩니다.
+      parameters:
+        - $ref: '#/components/parameters/MatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreateRequest'
+            example:
+              fromRole: CAREGIVER
+              satisfaction: 4
+              conflictLevel: LOW
+              boundaryRespected: true
+              outOfScopeRequestObserved: false
+              wouldContinue: true
+              comment: 사전에 합의한 가사 범위를 지켜 주셔서 돌봄에 집중할 수 있었습니다.
+      responses:
+        '201':
+          description: 등록된 피드백
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feedback'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: listMatchFeedback
+      summary: 매칭 피드백 목록 조회 (설계)
+      parameters:
+        - $ref: '#/components/parameters/MatchId'
+        - name: fromRole
+          in: query
+          description: 작성자 역할 필터
+          schema:
+            $ref: '#/components/schemas/FeedbackRole'
+      responses:
+        '200':
+          description: 매칭 피드백 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/pilot/metrics:
+    get:
+      tags:
+        - 설계
+      x-status: 설계
+      operationId: getPilotMetrics
+      summary: 파일럿 성과 지표 조회 (설계)
+      description: |
+        드림센터 연계 파일럿의 검증 지표를 기간별로 집계합니다.
+        - 교체율 = 교체 건수 / 매칭 성립 건수
+        - 90일 근속 유지율 = 90일 이상 유지된 매칭 / 매칭 성립 건수
+      parameters:
+        - name: from
+          in: query
+          description: 집계 시작일 (포함)
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: 집계 종료일 (포함)
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: 파일럿 성과 지표
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PilotMetrics'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: |
+        `POST /login/processing` 성공 시 발급되는 세션 쿠키입니다.
+        세션이 유효하면 인증된 요청으로 처리됩니다.
+    rememberMeCookie:
+      type: apiKey
+      in: cookie
+      name: remember-me
+      description: |
+        로그인 폼에서 `remember-me=on`을 선택하면 발급되는 remember-me 쿠키입니다.
+        서버는 `persistent_logins` 테이블(`PersistentTokenRepository`)로 토큰을 검증합니다.
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: 페이지 번호 (1부터 시작)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+        default: 1
+    Size:
+      name: size
+      in: query
+      description: 페이지당 항목 수
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    MatchId:
+      name: matchId
+      in: path
+      required: true
+      description: 매칭 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+  responses:
+    InvalidRequest:
+      description: 요청 형식 또는 매개변수가 유효하지 않습니다.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            code: INVALID_REQUEST
+            detail: 요청 필드의 형식이 올바르지 않습니다.
+    NotFound:
+      description: 요청한 리소스가 없습니다.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            code: RESOURCE_NOT_FOUND
+    Conflict:
+      description: 중복 가명 ID 또는 현재 상태에서 허용되지 않는 전이입니다.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Conflict
+            status: 409
+            code: CONFLICT
+    UnprocessableEntity:
+      description: 요청은 형식상 유효하지만 매칭할 수 없는 조건입니다(예 - 하드 제약 위반).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Unprocessable Entity
+            status: 422
+            code: MATCH_BLOCKED
+  schemas:
+    StatusResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+          example: ok
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          description: 로그인 아이디
+          minLength: 1
+        password:
+          type: string
+          format: password
+          description: 비밀번호 (BCrypt 해시와 비교)
+          minLength: 1
+        remember-me:
+          type: string
+          description: 로그인 화면의 "로그인 상태 유지" 체크 시 `on`을 전송합니다. remember-me 쿠키 발급에 사용합니다.
+          enum:
+            - 'on'
+    SignupForm:
+      type: object
+      description: 회원가입 폼(`SignupForm`) 요청 필드. 비밀번호를 제외한 값은 앞뒤 공백이 제거됩니다.
+      required:
+        - username
+        - password
+        - name
+        - memberType
+        - gender
+        - mobile
+      properties:
+        username:
+          type: string
+          description: 로그인 아이디 (`signup_members`의 PK, 4~50자, 중복 불가)
+          minLength: 4
+          maxLength: 50
+        password:
+          type: string
+          format: password
+          description: 8자 이상, BCrypt 해시로 저장
+          minLength: 8
+        name:
+          type: string
+          maxLength: 255
+        memberType:
+          type: string
+          description: 회원구분
+          enum:
+            - 직원
+            - 요양보호사
+            - 고객
+            - 기관관계자
+        age:
+          type: integer
+          description: 나이. 요양보호사는 필수, 다른 회원구분은 선택
+          minimum: 0
+          maximum: 2147483647
+        gender:
+          type: string
+          enum:
+            - 남자
+            - 여자
+            - 젠더
+            - 밝히지 않음
+        email:
+          type: string
+          format: email
+          description: 선택. 입력 시 `[^\s@]+@[^\s@]+` 형식 검증
+          maxLength: 255
+        mobile:
+          type: string
+          description: 필수. `[+0-9() -]` 문자와 숫자 1자 이상, 3~32자
+          minLength: 3
+          maxLength: 32
+          pattern: '^[+0-9() -]{3,32}$'
+        address:
+          type: string
+          description: 선택
+          maxLength: 255
+    Member:
+      type: object
+      description: |
+        `signup_members` 테이블 엔티티(`com.yoyang.entity.Member`)입니다. 회원가입으로 저장되는 회원 정보로,
+        API 응답 스키마가 아니라 현재 데이터 모델을 문서화한 것입니다. 비밀번호 값은 응답에 노출되지 않습니다.
+        현재 회원가입 화면은 이름·휴대전화·이메일·주소를 일반 컬럼으로 저장합니다(가명·최소 정보 원칙과의 격차).
+      required:
+        - username
+        - name
+        - memberType
+        - gender
+        - mobile
+        - role
+        - enabled
+      properties:
+        username:
+          type: string
+          description: 로그인 아이디 (PK)
+          maxLength: 50
+        password:
+          type: string
+          readOnly: true
+          description: BCrypt 해시 (저장 전용, 응답에 포함하지 않음)
+        name:
+          type: string
+        memberType:
+          type: string
+          enum:
+            - 직원
+            - 요양보호사
+            - 고객
+            - 기관관계자
+        age:
+          type: integer
+          nullable: true
+        gender:
+          type: string
+          enum:
+            - 남자
+            - 여자
+            - 젠더
+            - 밝히지 않음
+        email:
+          type: string
+          format: email
+          nullable: true
+        mobile:
+          type: string
+        address:
+          type: string
+          nullable: true
+        role:
+          type: string
+          description: 권한. 회원가입으로 생성된 회원은 항상 `ROLE_USER`
+          default: ROLE_USER
+        accountExpired:
+          type: boolean
+          default: false
+        accountLocked:
+          type: boolean
+          default: false
+        credentialExpired:
+          type: boolean
+          default: false
+        enabled:
+          type: boolean
+          default: true
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          description: 고정된 오류 코드
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+    Sex:
+      type: string
+      description: 성별 (현재 등록 폼의 선택지와 동일)
+      enum:
+        - 남
+        - 여
+        - 밝히지 않음
+    CareCapability:
+      type: string
+      description: |
+        케어 역량·서비스 구분
+        - MOBILITY: 신체활동 지원(옷 갈아입기, 일어나 앉기 등)
+        - MEAL: 식사 및 영양관리
+        - HOUSEKEEPING: 가사 및 일상생활지원
+        - EMOTIONAL: 정서지원 및 말벗
+        - HOSPITAL_ESCORT: 병원동행 및 외출지원
+        - DEMENTIA: 치매 대응 가능
+        - SEVERE: 중증(와상 등) 케어 가능
+      enum:
+        - MOBILITY
+        - MEAL
+        - HOUSEKEEPING
+        - EMOTIONAL
+        - HOSPITAL_ESCORT
+        - DEMENTIA
+        - SEVERE
+    HousekeepingScope:
+      type: string
+      description: |
+        가사 범위(경계선)
+        - NONE: 집안일 없음 (신체·정서 지원만)
+        - MINIMAL: 식사 준비·정리 정도
+        - DAILY_LIVING: 세탁·생활 공간 정리 등 장기요양 급여 범위 내 일상생활 지원
+        - GENERAL: 위 범위를 넘는 일반 가사까지 허용 (경계선 위반 위험이 커 별도 표시)
+      enum:
+        - NONE
+        - MINIMAL
+        - DAILY_LIVING
+        - GENERAL
+    CommunicationStyle:
+      type: string
+      description: |
+        소통 성향
+        - QUIET: 말수 적고 조용한 돌봄
+        - CONVERSATIONAL: 대화·말벗 선호
+        - DIRECT: 짧고 분명한 안내
+        - SLOW_PACED: 천천히 반복해서 설명
+      enum:
+        - QUIET
+        - CONVERSATIONAL
+        - DIRECT
+        - SLOW_PACED
+    CaregiverStatus:
+      type: string
+      description: 요양보호사 프로필 상태
+      enum:
+        - ACTIVE
+        - PAUSED
+    RecipientStatus:
+      type: string
+      description: 수급자 프로필 상태
+      enum:
+        - ACTIVE
+        - PAUSED
+    CareGrade:
+      type: string
+      description: 장기요양등급 (인지지원등급 포함, 판정 전은 PENDING)
+      enum:
+        - GRADE_1
+        - GRADE_2
+        - GRADE_3
+        - GRADE_4
+        - GRADE_5
+        - COGNITIVE_SUPPORT
+        - PENDING
+    PreferredSex:
+      type: string
+      description: 선호 요양보호사 성별 (ANY는 무관)
+      enum:
+        - ANY
+        - 남
+        - 여
+    CaregiverCreateRequest:
+      type: object
+      required:
+        - pseudonymId
+        - sex
+        - age
+        - careerYear
+        - description
+        - careCapabilities
+        - housekeepingScope
+        - communicationStyle
+        - consentToPilot
+      properties:
+        pseudonymId:
+          type: string
+          description: 가명 ID (실명 대신 사용하는 파일럿 식별자)
+          pattern: '^[A-Za-z0-9_-]{4,40}$'
+          example: CG-1042
+        name:
+          type: string
+          description: 선택 입력. 파일럿에서는 실명 대신 이니셜·가명을 권장합니다. (기존 Carer.name 호환)
+          maxLength: 100
+        sex:
+          $ref: '#/components/schemas/Sex'
+        age:
+          type: integer
+          minimum: 18
+          maximum: 100
+        careerYear:
+          type: integer
+          description: 경력 연수 (기존 Carer.careerYear)
+          minimum: 0
+          maximum: 60
+        description:
+          type: string
+          description: 돌봄 스타일·소개
+          maxLength: 2000
+        region:
+          type: string
+          description: 활동 가능 지역 (예 - 서울 성북구 석관동)
+          maxLength: 100
+        careCapabilities:
+          type: array
+          description: 수행 가능한 케어 역량
+          items:
+            $ref: '#/components/schemas/CareCapability'
+          minItems: 1
+          uniqueItems: true
+        housekeepingScope:
+          $ref: '#/components/schemas/HousekeepingScope'
+        communicationStyle:
+          $ref: '#/components/schemas/CommunicationStyle'
+        redLines:
+          type: array
+          description: 금기·경계 조건 (충돌 시 매칭 차단)
+          items:
+            type: string
+            maxLength: 100
+          maxItems: 10
+        availabilityNote:
+          type: string
+          description: 방문 가능 시간대 메모
+          maxLength: 300
+        consentToPilot:
+          type: boolean
+          description: 파일럿 참여 및 가명 정보 처리 동의 여부
+    Caregiver:
+      allOf:
+        - $ref: '#/components/schemas/CaregiverCreateRequest'
+        - type: object
+          required:
+            - id
+            - status
+            - createdAt
+          properties:
+            id:
+              type: integer
+              format: int64
+              description: 내부 요양보호사 ID
+            status:
+              $ref: '#/components/schemas/CaregiverStatus'
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    CaregiverPage:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalItems
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Caregiver'
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+        totalItems:
+          type: integer
+          minimum: 0
+    CareRecipientCreateRequest:
+      type: object
+      required:
+        - pseudonymId
+        - sex
+        - age
+        - region
+        - careGrade
+        - careNeeds
+        - housekeepingScope
+        - communicationPreference
+        - consentToPilot
+      properties:
+        pseudonymId:
+          type: string
+          description: 가명 ID (수급자·보호자 식별자)
+          pattern: '^[A-Za-z0-9_-]{4,40}$'
+          example: RC-2031
+        sex:
+          $ref: '#/components/schemas/Sex'
+        age:
+          type: integer
+          minimum: 0
+          maximum: 120
+        region:
+          type: string
+          description: 거주 지역 (예 - 서울 성북구 장위동)
+          maxLength: 100
+        careGrade:
+          $ref: '#/components/schemas/CareGrade'
+        dementia:
+          type: boolean
+          description: 치매 여부
+          default: false
+        severeCare:
+          type: boolean
+          description: 중증(와상 등) 케어 필요 여부
+          default: false
+        careNeeds:
+          type: array
+          description: 필요한 돌봄 서비스
+          items:
+            $ref: '#/components/schemas/CareCapability'
+          minItems: 1
+          uniqueItems: true
+        housekeepingScope:
+          $ref: '#/components/schemas/HousekeepingScope'
+        communicationPreference:
+          $ref: '#/components/schemas/CommunicationStyle'
+        preferredCaregiverSex:
+          $ref: '#/components/schemas/PreferredSex'
+        redLines:
+          type: array
+          description: 금기·경계 조건 (예 - 흡연, 특정 신체 접촉 거부)
+          items:
+            type: string
+            maxLength: 100
+          maxItems: 10
+        guardianAvailable:
+          type: boolean
+          description: 보호자 협의 가능 여부
+          default: false
+        consentToPilot:
+          type: boolean
+          description: 파일럿 참여 및 가명 정보 처리 동의 여부
+    CareRecipient:
+      allOf:
+        - $ref: '#/components/schemas/CareRecipientCreateRequest'
+        - type: object
+          required:
+            - id
+            - status
+            - createdAt
+          properties:
+            id:
+              type: integer
+              format: int64
+              description: 내부 수급자 ID
+            status:
+              $ref: '#/components/schemas/RecipientStatus'
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    CareRecipientPage:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalItems
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CareRecipient'
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+        totalItems:
+          type: integer
+          minimum: 0
+    MatchCreateRequest:
+      type: object
+      required:
+        - caregiverId
+        - recipientId
+        - requestedBy
+      properties:
+        caregiverId:
+          type: integer
+          format: int64
+          minimum: 1
+        recipientId:
+          type: integer
+          format: int64
+          minimum: 1
+        requestedBy:
+          type: string
+          description: 매칭 요청 주체
+          enum:
+            - COORDINATOR
+            - CAREGIVER
+            - RECIPIENT
+            - GUARDIAN
+        note:
+          type: string
+          description: 코디네이터 메모
+          maxLength: 1000
+    MatchStatus:
+      type: string
+      description: |
+        매칭 상태
+        - PROPOSED: 매칭 제안(평가 완료)
+        - MUTUALLY_ACCEPTED: 양측 수락
+        - ACTIVE: 돌봄 진행 중
+        - ENDED: 종료
+        - BLOCKED: 하드 제약 위반으로 차단
+      enum:
+        - PROPOSED
+        - MUTUALLY_ACCEPTED
+        - ACTIVE
+        - ENDED
+        - BLOCKED
+    MatchDimension:
+      type: string
+      description: 매칭 점수 축
+      enum:
+        - CARE_CAPABILITY
+        - HOUSEKEEPING_SCOPE
+        - COMMUNICATION_STYLE
+        - EXPERIENCE_FIT
+        - SCHEDULE_REGION
+    ScoreComponent:
+      type: object
+      required:
+        - dimension
+        - weight
+        - mutualScore
+        - weightedScore
+        - rationale
+      properties:
+        dimension:
+          $ref: '#/components/schemas/MatchDimension'
+        weight:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: 축 가중치 (전체 합 1)
+        mutualScore:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: 양측 선호 일치도 (0~100). 예 - min(요양보호사 선호도, 수급자 선호도)
+        weightedScore:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: weight × mutualScore
+        rationale:
+          type: string
+          description: 점수 산정 근거 설명
+    ScoreBreakdown:
+      type: object
+      required:
+        - components
+      properties:
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreComponent'
+    HardConstraintViolation:
+      type: object
+      required:
+        - code
+        - description
+      properties:
+        code:
+          type: string
+          description: |
+            하드 제약 위반 코드
+            - RED_LINE_CONFLICT: 금기 조건 충돌
+            - HOUSEKEEPING_BOUNDARY_MISMATCH: 가사 범위 경계 불일치
+            - CARE_CAPABILITY_UNMET: 요양보호사 역량이 필요 케어를 충족하지 못함
+            - SEX_PREFERENCE_MISMATCH: 선호 성별 불일치
+          enum:
+            - RED_LINE_CONFLICT
+            - HOUSEKEEPING_BOUNDARY_MISMATCH
+            - CARE_CAPABILITY_UNMET
+            - SEX_PREFERENCE_MISMATCH
+        description:
+          type: string
+    Match:
+      type: object
+      required:
+        - matchId
+        - caregiverId
+        - recipientId
+        - status
+        - score
+        - hardConstraintViolations
+        - caregiverAccepted
+        - recipientAccepted
+        - createdAt
+      properties:
+        matchId:
+          type: integer
+          format: int64
+        caregiverId:
+          type: integer
+          format: int64
+        recipientId:
+          type: integer
+          format: int64
+        status:
+          $ref: '#/components/schemas/MatchStatus'
+        score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: 상호 선호 매칭 총점. 하드 제약 위반 시 0입니다.
+        scoreBreakdown:
+          $ref: '#/components/schemas/ScoreBreakdown'
+        hardConstraintViolations:
+          type: array
+          description: 하드 제약 위반 목록 (비어 있으면 위반 없음)
+          items:
+            $ref: '#/components/schemas/HardConstraintViolation'
+        caregiverAccepted:
+          type: boolean
+          description: 요양보호사 수락 여부
+        recipientAccepted:
+          type: boolean
+          description: 수급자(보호자) 수락 여부
+        pilotNote:
+          type: string
+          description: 파일럿 운영 메모
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MatchUpdateRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          description: 변경할 매칭 상태 (MUTUALLY_ACCEPTED, ACTIVE, ENDED)
+          enum:
+            - MUTUALLY_ACCEPTED
+            - ACTIVE
+            - ENDED
+        reason:
+          type: string
+          description: 상태 변경 사유
+          maxLength: 1000
+    MatchPage:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalItems
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+        totalItems:
+          type: integer
+          minimum: 0
+    FeedbackRole:
+      type: string
+      description: 피드백 작성자 역할
+      enum:
+        - CAREGIVER
+        - RECIPIENT
+        - GUARDIAN
+        - COORDINATOR
+    ConflictLevel:
+      type: string
+      description: 갈등 수준
+      enum:
+        - NONE
+        - LOW
+        - MEDIUM
+        - HIGH
+    FeedbackCreateRequest:
+      type: object
+      required:
+        - fromRole
+        - satisfaction
+        - conflictLevel
+        - boundaryRespected
+        - wouldContinue
+      properties:
+        fromRole:
+          $ref: '#/components/schemas/FeedbackRole'
+        satisfaction:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: 만족도 (1~5)
+        conflictLevel:
+          $ref: '#/components/schemas/ConflictLevel'
+        boundaryRespected:
+          type: boolean
+          description: 합의한 경계(가사 범위·금기 조건)가 지켜졌는지
+        outOfScopeRequestObserved:
+          type: boolean
+          description: 규정 외 가사 요구·부당 요구가 관찰되었는지
+          default: false
+        wouldContinue:
+          type: boolean
+          description: 계속 돌봄을 이어갈 의향이 있는지
+        comment:
+          type: string
+          maxLength: 1000
+    Feedback:
+      allOf:
+        - $ref: '#/components/schemas/FeedbackCreateRequest'
+        - type: object
+          required:
+            - feedbackId
+            - matchId
+            - createdAt
+          properties:
+            feedbackId:
+              type: integer
+              format: int64
+            matchId:
+              type: integer
+              format: int64
+            createdAt:
+              type: string
+              format: date-time
+    FeedbackList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Feedback'
+    PilotMetrics:
+      type: object
+      required:
+        - periodStart
+        - periodEnd
+        - matchesCreated
+        - activeMatches
+        - replacements
+        - replacementRate
+        - retentionRate90Days
+        - feedbackCount
+        - conflictReports
+        - averageSatisfaction
+      properties:
+        periodStart:
+          type: string
+          format: date
+        periodEnd:
+          type: string
+          format: date
+        matchesCreated:
+          type: integer
+          minimum: 0
+          description: 생성된 매칭 수
+        activeMatches:
+          type: integer
+          minimum: 0
+          description: 진행 중(ACTIVE) 매칭 수
+        replacements:
+          type: integer
+          minimum: 0
+          description: 교체 건수
+        replacementRate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: 교체율 = 교체 건수 / 매칭 성립 건수
+        retentionRate90Days:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: 90일(3개월) 근속 유지율 = 90일 이상 유지된 매칭 / 매칭 성립 건수
+        feedbackCount:
+          type: integer
+          minimum: 0
+          description: 수집된 피드백 수
+        conflictReports:
+          type: integer
+          minimum: 0
+          description: 갈등·경계 침해 신고 건수
+        averageSatisfaction:
+          type: number
+          format: double
+          minimum: 1
+          maximum: 5
+          description: 평균 만족도 (1~5)
