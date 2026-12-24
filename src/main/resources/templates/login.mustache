@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>로그인 | 드림센터</title>
+
+    <link rel="stylesheet"
+          href="/vendor/bootstrap/bootstrap.min.css">
+
+    <script defer
+            src="/vendor/bootstrap/bootstrap.bundle.min.js">
+    </script>
+</head>
+
+<body class="bg-light">
+
+{{>layouts/header}}
+
+<main class="container py-5" style="max-width: 480px;">
+
+    <h1 class="text-center mb-4">로그인</h1>
+
+    <form method="post"
+          action="/login/processing"
+          class="bg-white border rounded p-4 shadow-sm">
+
+        {{! Spring Security CSRF 토큰 }}
+        <input type="hidden"
+               name="{{csrfParameterName}}"
+               value="{{csrfToken}}">
+
+        {{! 로그인 실패 메시지 }}
+        {{#loginError}}
+            <div class="alert alert-danger" role="alert">
+                아이디 또는 비밀번호를 확인해 주세요.
+            </div>
+        {{/loginError}}
+
+        {{! 아이디 }}
+        <div class="mb-3">
+            <label for="username" class="form-label">
+                아이디
+            </label>
+
+            <input type="text"
+                   class="form-control"
+                   id="username"
+                   name="username"
+                   autocomplete="username"
+                   placeholder="아이디를 입력하세요"
+                   required
+                   autofocus>
+        </div>
+
+        {{! 비밀번호 }}
+        <div class="mb-4">
+            <label for="password" class="form-label">
+                비밀번호
+            </label>
+
+            <input type="password"
+                   class="form-control"
+                   id="password"
+                   name="password"
+                   autocomplete="current-password"
+                   placeholder="비밀번호를 입력하세요"
+                   required>
+        </div>
+        <label>
+            <input type="checkbox" name="remember-me" value="on">
+            로그인 상태 유지
+        </label>
+        <button type="submit"
+                class="btn btn-primary w-100">
+            로그인
+        </button>
+
+        <div class="text-center mt-3">
+            <a href="/signup" class="text-decoration-none">
+                회원가입
+            </a>
+        </div>
+
+    </form>
+
+</main>
+
+</body>
+</html>

@@ -1,10 +1,15 @@
-package com.yoyang.api;
+package com.yoyang.apiController;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
 @Controller
 public class AboutController {
+
+    @GetMapping("/")
+    public String redirectHome() {
+        return "redirect:/api/greetings";
+    }
 
     @GetMapping("/about")
     public String about() {

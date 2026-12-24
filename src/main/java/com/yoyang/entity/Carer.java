@@ -1,4 +1,4 @@
-package com.yoyang.carer;
+package com.yoyang.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

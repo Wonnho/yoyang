@@ -42,8 +42,36 @@
 
     {{! 계정 메뉴 · 오른쪽에 모아 배치합니다. }}
     <div class="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
+      {{#loggedIn}}
+          {{#username}}<span class="small text-nowrap">{{.}} 님&nbsp;&nbsp;</span>{{/username}}
+         <div id="countdown"> logout in 61 seconds</div>
+          <script>
+              const countdown = document.getElementById('countdown');
+              let sessionTime = 61;
+
+              const timerId = setInterval(function () {
+                  sessionTime -= 1;
+                  countdown.textContent = `다음 로그인 상태 확인까지 ${sessionTime}초`;
+
+                  if (sessionTime === 0) {
+                      clearInterval(timerId);
+<!--                      window.location.href = '/api/greetings';-->
+                document.getElementById('logoutForm').requestSubmit();
+                }
+              }, 1000);
+          </script>
+
+          <form id="logoutForm"  method="post" action="/logout" class="m-0">
+
+        <button type="submit" class="btn btn-outline-secondary btn-sm">로그아웃</button>
+      </form>
+      {{/loggedIn}}
+      {{^loggedIn}}
       <a class="btn btn-outline-secondary btn-sm" href="/login">로그인</a>
+      {{/loggedIn}}
       <a class="btn btn-outline-secondary btn-sm" href="/signup">회원가입</a>
     </div>
   </div>
 </nav>
+<link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+<script defer src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>

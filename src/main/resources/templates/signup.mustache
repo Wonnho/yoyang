@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>회원가입 · 드림센터</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <script defer src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+</head>
+<body class="bg-light">
+{{>layouts/header}}
+<main class="container py-5" style="max-width: 46rem">
+  <h1 class="fw-bold mb-4">회원가입</h1>
+  {{#registered}}
+    <p class="alert alert-success" role="status">회원가입이 완료되었습니다.</p>
+  {{/registered}}
+  {{#storageError}}
+    <p class="alert alert-danger" role="alert">가입 정보를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
+  {{/storageError}}
+  {{! 서버가 전달한 첫 오류 필드 이름은 아래 스크립트에서 초점 복원에 사용한다. }}
+  <form method="post" action="/signup" class="bg-white border rounded p-3 p-md-5" data-first-error="{{#firstError}}{{.}}{{/firstError}}">
+      <div class="mb-4">
+          <label class="form-label fw-bold" for="username">아이디 (필수)</label>
+          <input class="form-control" type="text" id="username" name="username"
+                 value="{{form.username}}" autocomplete="username" minlength="4" maxlength="50" required
+              {{#usernameError}}aria-invalid="true" aria-describedby="usernameError"{{/usernameError}}>
+          {{#usernameError}}
+              <p class="text-danger small mt-1" id="usernameError" role="alert">{{.}}</p>
+          {{/usernameError}}
+      </div>
+
+      <div class="mb-4">
+          <label class="form-label fw-bold" for="password">비밀번호 (필수, 8자 이상)</label>
+          <input class="form-control" type="password" id="password" name="password"
+                 autocomplete="new-password" minlength="8" required
+              {{#passwordError}}aria-invalid="true" aria-describedby="passwordError"{{/passwordError}}>
+          {{#passwordError}}
+              <p class="text-danger small mt-1" id="passwordError" role="alert">{{.}}</p>
+          {{/passwordError}}
+      </div>
+
+    <div class="mb-4">
+      <label class="form-label fw-bold" for="name">이름 (필수)</label>
+      <input class="form-control" type="text" id="name" name="name"
+             value="{{form.name}}" autocomplete="name" maxlength="255" required
+             {{#nameError}}aria-invalid="true" aria-describedby="nameError"{{/nameError}}>
+      {{#nameError}}
+        <p class="text-danger small mt-1" id="nameError" role="alert">{{.}}</p>
+      {{/nameError}}
+    </div>
+
+    <fieldset class="mb-4">
+      <legend class="fs-6 fw-bold">회원구분 (필수)</legend>
+      {{#memberTypes}}<label class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="memberType"
+               value="{{label}}" {{#selected}}checked{{/selected}}
+               {{#memberTypeError}}aria-invalid="true" aria-describedby="memberTypeError"{{/memberTypeError}} required>
+        {{label}}
+      </label>{{/memberTypes}}
+      {{#memberTypeError}}
+        <p class="text-danger small mt-1" id="memberTypeError" role="alert">{{.}}</p>
+      {{/memberTypeError}}
+    </fieldset>
+
+    <div class="mb-4">
+      <label class="form-label fw-bold" for="age">나이 (<span id="ageStatus">{{#needsAge}}필수{{/needsAge}}{{^needsAge}}선택{{/needsAge}}</span>)</label>
+      <input class="form-control" type="number" id="age" name="age"
+             value="{{form.age}}" min="0" max="2147483647" step="1" {{#needsAge}}required{{/needsAge}}
+             {{#ageError}}aria-invalid="true" aria-describedby="ageError"{{/ageError}}>
+      {{#ageError}}
+        <p class="text-danger small mt-1" id="ageError" role="alert">{{.}}</p>
+      {{/ageError}}
+    </div>
+
+    <fieldset class="mb-4">
+      <legend class="fs-6 fw-bold">성별 (필수)</legend>
+      {{#genders}}<label class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="gender"
+               value="{{label}}" {{#selected}}checked{{/selected}}
+               {{#genderError}}aria-invalid="true" aria-describedby="genderError"{{/genderError}} required>
+        {{label}}
+      </label>{{/genders}}
+      {{#genderError}}
+        <p class="text-danger small mt-1" id="genderError" role="alert">{{.}}</p>
+      {{/genderError}}
+    </fieldset>
+
+    <div class="mb-4">
+      <label class="form-label fw-bold" for="email">이메일 (선택)</label>
+      <input class="form-control" type="email" id="email" name="email"
+             value="{{form.email}}" autocomplete="email" maxlength="255"
+             {{#emailError}}aria-invalid="true" aria-describedby="emailError"{{/emailError}}>
+      {{#emailError}}
+        <p class="text-danger small mt-1" id="emailError" role="alert">{{.}}</p>
+      {{/emailError}}
+    </div>
+
+    <div class="mb-4">
+      <label class="form-label fw-bold" for="mobile">휴대전화 번호 (필수)</label>
+      <input class="form-control" type="tel" id="mobile" name="mobile"
+             value="{{form.mobile}}" autocomplete="tel" maxlength="32" required
+             {{#mobileError}}aria-invalid="true" aria-describedby="mobileError"{{/mobileError}}>
+      {{#mobileError}}
+        <p class="text-danger small mt-1" id="mobileError" role="alert">{{.}}</p>
+      {{/mobileError}}
+    </div>
+
+    <div class="mb-4">
+      <label class="form-label fw-bold" for="address">주소 (선택)</label>
+      <input class="form-control" type="text" id="address" name="address"
+             value="{{form.address}}" autocomplete="street-address" maxlength="255"
+             {{#addressError}}aria-invalid="true" aria-describedby="addressError"{{/addressError}}>
+      {{#addressError}}
+        <p class="text-danger small mt-1" id="addressError" role="alert">{{.}}</p>
+      {{/addressError}}
+    </div>
+    <button class="btn btn-primary w-100" type="submit">회원가입</button>
+  </form>
+</main>
+<script>
+  const signupForm = document.querySelector('form[action="/signup"]');
+  const ageInput = signupForm.elements.age;
+
+  function updateAgeRequirement() {
+    ageInput.required = signupForm.elements.memberType.value === "요양보호사";
+    document.getElementById("ageStatus").textContent = ageInput.required ? "필수" : "선택";
+  }
+
+  signupForm.addEventListener("change", event => {
+    if (event.target.name === "memberType") {
+      updateAgeRequirement();
+    }
+  });
+  // 뒤로 가기로 브라우저가 선택값을 복원했을 때도 필수 표시를 맞춘다.
+  window.addEventListener("pageshow", updateAgeRequirement);
+
+  const firstError = signupForm.dataset.firstError;
+  if (firstError) {
+    signupForm.querySelector('[name="' + firstError + '"]').focus();
+  }
+</script>
+</body>
+</html>

@@ -1,21 +1,14 @@
-package com.yoyang.api;
+package com.yoyang.apiController;
 
-import java.util.Objects;
 import java.util.Optional;
 
-import com.yoyang.carer.Carer;
-import com.yoyang.carer.CarerRepository;
-import org.springframework.http.HttpStatus;
-import org.springframework.validation.BindingResult;
+import com.yoyang.repository.CarerRepository;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.springframework.web.servlet.view.RedirectView;
 
 @RestController
 @RequestMapping("/api")
@@ -28,8 +21,8 @@ public class yoController {
     }
 
     @GetMapping("/greetings")
-    public ModelAndView getGreeting() {
-        return new ModelAndView("greetings");
+    public ModelAndView getGreeting(@AuthenticationPrincipal UserDetails user) {
+        return new ModelAndView("greetings","username", user.getUsername());
     }
 
     @GetMapping("/createCarer")
