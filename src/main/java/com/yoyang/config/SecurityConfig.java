@@ -1,5 +1,6 @@
 package com.yoyang.config;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -7,6 +8,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -20,10 +22,21 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-                                                   PersistentTokenRepository tokenRepository) throws Exception {
+                                                   PersistentTokenRepository tokenRepository,
+                                                   @Qualifier("userDetailsService") UserDetailsService loginUsers
+                                                 ) throws Exception {
 
+         // login with username and password
+         http.userDetailsService(loginUsers);
+
+         // automatic login with the remember-me cookie
          http.rememberMe(
-             configurer->configurer.tokenRepository(tokenRepository));
+             configurer->configurer
+                     .userDetailsService(loginUsers)
+                     .tokenRepository(tokenRepository));
+
+
+
          http.authorizeHttpRequests(
                         auth -> auth
                                 .requestMatchers("/login",
@@ -34,15 +47,11 @@ public class SecurityConfig {
                                         "/", "/about", "/caregivers", "/services", "/long-term-care", "/directions",
                                         "/images/**", "/css/**"
                                          ).permitAll()
-                                .requestMatchers(toH2Console()).permitAll()
+//                                .requestMatchers(toH2Console()).permitAll()
                                 .requestMatchers("/manager/**").hasRole("MANAGER")
                                 .anyRequest().authenticated());
 
-//         http.httpBasic(
-//             //    Customizer.withDefaults()
-//                 //change to realm information
-//                 configuerer->configuerer.realmName("Human Resource Department")
-//         );
+
         http.httpBasic(AbstractHttpConfigurer::disable);
 
         // 이전 요청 주소와 관계없이 로그인 성공 시 홈으로 이동한다.
@@ -57,9 +66,7 @@ public class SecurityConfig {
                                 .logout(logout -> logout
                                         .logoutSuccessUrl("/login")
                               );
-//                http.rememberMe(
-//                        Customizer.withDefaults()
-//                );
+//
         http.csrf(
                         AbstractHttpConfigurer::disable
                 );
